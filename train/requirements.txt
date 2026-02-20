@@ -1,0 +1,19 @@
+# Core ML libraries
+torch>=2.0.0
+transformers>=4.40.0
+datasets>=2.14.0
+peft>=0.8.0
+trl>=0.8.0
+
+# Data processing
+pyarrow>=14.0.0
+
+# Optional: Flash Attention 2 (for better performance)
+# flash-attn>=2.5.0  # Uncomment if your GPU supports it
+
+# Optional: BitsAndBytes for quantization
+bitsandbytes>=0.41.0
+
+# Utilities
+accelerate>=0.27.0
+
