@@ -12,18 +12,17 @@ PROJECT_ROOT = Path(__file__).parent.parent
 DATASET_ROOT = PROJECT_ROOT / "OpenResearcher-Dataset" / "seed_42"
 
 # ================= 数据文件路径 =================
-# Parquet 数据文件路径（inspect_parquet.py 使用）
-PARQUET_FILE = DATASET_ROOT / "train-00000-of-00003.parquet"
-
-# 导出的第一行 JSON 文件路径（convert_to_sft.py 使用）
-FIRST_ROW_JSON = DATASET_ROOT / "train-00000-of-00003.first_row.json"
+# Parquet 数据文件路径（支持通配符匹配多个分片文件）
+# 例如: train-00000-of-00003.parquet, train-00001-of-00003.parquet 等
+PARQUET_PATTERN = "train-*.parquet"  # 匹配所有训练数据文件
+PARQUET_DIR = DATASET_ROOT  # Parquet 文件所在目录
 
 # SFT 格式数据文件路径（train_sft.py 使用）
 SFT_DATA_FILE = Path(__file__).parent / "sft_ready_data.json"
 
 # ================= 模型配置 =================
-# 模型路径（可以是 HuggingFace 模型ID 或本地路径）
-MODEL_PATH = "Qwen/Qwen2.5-7B-Instruct"
+# 模型路径（本地路径，相对于项目根目录）
+MODEL_PATH = str(PROJECT_ROOT / "models" / "Qwen" / "Qwen2.5-7B-Instruct")
 
 # 输出目录（训练结果保存路径）
 OUTPUT_DIR = Path(__file__).parent / "output_mirage_agent"
@@ -43,13 +42,20 @@ TRAINING_CONFIG = {
 # ================= 验证路径是否存在 =================
 def validate_paths():
     """验证关键路径是否存在，如果不存在则打印警告"""
+    import glob
     warnings = []
     
-    if not PARQUET_FILE.exists():
-        warnings.append(f"⚠️  Parquet 文件不存在: {PARQUET_FILE}")
+    # 检查 parquet 文件
+    parquet_files = list(PARQUET_DIR.glob(PARQUET_PATTERN))
+    if not parquet_files:
+        warnings.append(f"⚠️  未找到 Parquet 文件: {PARQUET_DIR / PARQUET_PATTERN}")
+    else:
+        print(f"✅ 找到 {len(parquet_files)} 个 Parquet 文件")
     
-    if not FIRST_ROW_JSON.exists():
-        warnings.append(f"⚠️  First row JSON 文件不存在: {FIRST_ROW_JSON}")
+    # 检查模型路径
+    model_path = Path(MODEL_PATH)
+    if not model_path.exists():
+        warnings.append(f"⚠️  模型路径不存在: {MODEL_PATH}")
     
     if warnings:
         print("\n".join(warnings))
@@ -64,9 +70,17 @@ if __name__ == "__main__":
     print("当前配置路径:")
     print(f"  PROJECT_ROOT: {PROJECT_ROOT}")
     print(f"  DATASET_ROOT: {DATASET_ROOT}")
-    print(f"  PARQUET_FILE: {PARQUET_FILE}")
-    print(f"  FIRST_ROW_JSON: {FIRST_ROW_JSON}")
+    print(f"  PARQUET_DIR: {PARQUET_DIR}")
+    print(f"  PARQUET_PATTERN: {PARQUET_PATTERN}")
+    parquet_files = list(PARQUET_DIR.glob(PARQUET_PATTERN))
+    if parquet_files:
+        print(f"  找到的 Parquet 文件: {len(parquet_files)} 个")
+        for f in parquet_files[:3]:  # 只显示前3个
+            print(f"    - {f.name}")
+        if len(parquet_files) > 3:
+            print(f"    ... 还有 {len(parquet_files) - 3} 个文件")
     print(f"  SFT_DATA_FILE: {SFT_DATA_FILE}")
+    print(f"  MODEL_PATH: {MODEL_PATH}")
     print(f"  OUTPUT_DIR: {OUTPUT_DIR}")
     print()
     validate_paths()

@@ -165,30 +165,71 @@ def convert_mirage_to_sft_format(raw_data):
         "messages": new_messages
     }
 
-# ================= 使用示例 =================
+# ================= 主程序：处理完整的 Parquet 数据集 =================
 
-# 假设 raw_json_str 是你文件中的内容
-# 这里我们用你提供的第一行数据做测试
-# 请将文件内容加载到 raw_data 变量中
+import pyarrow.parquet as pq
+from pathlib import Path
+from config import PARQUET_DIR, PARQUET_PATTERN, SFT_DATA_FILE
 
-from config import FIRST_ROW_JSON, SFT_DATA_FILE
-
-file_path = FIRST_ROW_JSON
-
-try:
-    with open(file_path, 'r', encoding='utf-8') as f:
-        raw_data = json.load(f)
+def process_all_parquet_files():
+    """处理所有 parquet 文件，转换为 SFT 格式"""
+    # 查找所有匹配的 parquet 文件
+    parquet_files = sorted(PARQUET_DIR.glob(PARQUET_PATTERN))
+    
+    if not parquet_files:
+        print(f"❌ 未找到 Parquet 文件: {PARQUET_DIR / PARQUET_PATTERN}")
+        return
+    
+    print(f"📁 找到 {len(parquet_files)} 个 Parquet 文件")
+    
+    all_converted_data = []
+    total_rows = 0
+    
+    # 处理每个 parquet 文件
+    for idx, parquet_file in enumerate(parquet_files, 1):
+        print(f"\n处理文件 {idx}/{len(parquet_files)}: {parquet_file.name}")
         
-    converted_data = convert_mirage_to_sft_format(raw_data)
+        try:
+            # 读取整个 parquet 文件
+            table = pq.read_table(parquet_file, columns=None)
+            rows = table.to_pylist()
+            total_rows += len(rows)
+            
+            print(f"  📊 读取 {len(rows)} 条数据")
+            
+            # 转换每条数据
+            for row_idx, raw_data in enumerate(rows):
+                try:
+                    converted_data = convert_mirage_to_sft_format(raw_data)
+                    all_converted_data.append(converted_data)
+                    
+                    # 每处理 100 条显示一次进度
+                    if (row_idx + 1) % 100 == 0:
+                        print(f"    已转换 {row_idx + 1}/{len(rows)} 条...")
+                        
+                except Exception as e:
+                    print(f"    ⚠️  转换第 {row_idx + 1} 条数据时出错: {e}")
+                    continue
+            
+            print(f"  ✅ 完成: {parquet_file.name}")
+            
+        except Exception as e:
+            print(f"  ❌ 处理文件 {parquet_file.name} 时出错: {e}")
+            continue
     
-    # 打印结果预览
-    print(json.dumps(converted_data, indent=2, ensure_ascii=False))
+    # 保存所有转换后的数据
+    print(f"\n💾 保存转换后的数据到: {SFT_DATA_FILE}")
+    print(f"   总计: {len(all_converted_data)} 条数据（来自 {total_rows} 条原始数据）")
     
-    # 保存为新文件
     with open(SFT_DATA_FILE, 'w', encoding='utf-8') as f:
-        json.dump([converted_data], f, indent=2, ensure_ascii=False)
-        
-except FileNotFoundError:
-    print(f"File {file_path} not found. Please ensure the file exists.")
-except Exception as e:
-    print(f"An error occurred: {e}")
+        json.dump(all_converted_data, f, indent=2, ensure_ascii=False)
+    
+    print(f"✅ 转换完成！已保存 {len(all_converted_data)} 条 SFT 格式数据")
+    
+    # 显示第一条数据预览
+    if all_converted_data:
+        print("\n📋 第一条数据预览:")
+        print(json.dumps(all_converted_data[0], indent=2, ensure_ascii=False)[:500] + "...")
+
+if __name__ == "__main__":
+    process_all_parquet_files()
