@@ -9,7 +9,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).parent.parent
 
 # 数据集目录
-DATASET_ROOT = PROJECT_ROOT / "OpenResearcher-Dataset" / "seed_42"
+DATASET_ROOT = PROJECT_ROOT / "train" / "OpenResearcher-Dataset" / "seed_42"
 
 # ================= 数据文件路径 =================
 # Parquet 数据文件路径（支持通配符匹配多个分片文件）
@@ -22,7 +22,7 @@ SFT_DATA_FILE = Path(__file__).parent / "sft_ready_data.json"
 
 # ================= 模型配置 =================
 # 模型路径（本地路径，相对于项目根目录）
-MODEL_PATH = str(PROJECT_ROOT / "models" / "Qwen" / "Qwen2.5-7B-Instruct")
+MODEL_PATH = str(PROJECT_ROOT / "train" / "models" / "Qwen" / "Qwen2.5-7B-Instruct")
 
 # 输出目录（训练结果保存路径）
 OUTPUT_DIR = Path(__file__).parent / "output_mirage_agent"
