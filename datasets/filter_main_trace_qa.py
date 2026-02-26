@@ -1,17 +1,12 @@
 """
-从 MiroVerse-2WikiMultihopQA.jsonl 中筛选 Main Trace，并输出对应的 QA 对。
+对单个 jsonl：先统计行数，再按比例（默认 10%）随机抽样，并输出 QA 对。
 
-官方统计：MiroVerse-2WikiMultihopQA 共 3001 条，其中 Main Trace 1410 条、Browse Trace 1591 条。
-本地 jsonl 无 trace 类型字段，默认取「前 1410 条」为 Main Trace（常见导出顺序为 Main 在前）。
-若你的数据顺序不同，可通过 --main-indices 传入 Main Trace 的行号文件（每行一个整数，0-based）。
+不做「查表取前 N 条（Main Trace）」；仅支持 --percent 抽样或 --main-indices 行号文件。
 """
 import json
 import argparse
+import random
 from pathlib import Path
-
-
-# 官方 Main Trace 条数
-DEFAULT_MAIN_TRACE_COUNT = 1410
 
 
 def extract_qa(record):
@@ -34,13 +29,13 @@ def extract_qa(record):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="筛选 Main Trace 并输出 QA 对")
+    parser = argparse.ArgumentParser(description="先统计行数，再按 10% 抽样并抽 QA（不查表取前 N 条）")
     _script_dir = Path(__file__).resolve().parent
-    _default_data = _script_dir / "data"
+    _default_input = _script_dir / "data" / "miroverse" / "jsonl_sft" / "MiroVerse-2WikiMultihopQA.jsonl"
     parser.add_argument(
         "input",
         nargs="?",
-        default=str(_default_data / "MiroVerse-2WikiMultihopQA.jsonl"),
+        default=str(_default_input),
         help="输入的 jsonl 路径",
     )
     parser.add_argument(
@@ -49,20 +44,26 @@ def main():
         help="输出目录（默认与输入同目录）",
     )
     parser.add_argument(
-        "--main-trace-count",
-        type=int,
-        default=DEFAULT_MAIN_TRACE_COUNT,
-        help=f"Main Trace 条数（默认 {DEFAULT_MAIN_TRACE_COUNT}）",
-    )
-    parser.add_argument(
         "--main-indices",
         default=None,
-        help="Main Trace 行号文件路径（每行一个 0-based 整数）。若提供则忽略 --main-trace-count，按行号筛选",
+        help="可选：行号文件（每行一个 0-based 整数），按行号筛选；不传则用 --percent 抽样",
     )
     parser.add_argument(
         "--no-full-jsonl",
         action="store_true",
-        help="不输出 Main Trace 完整 jsonl，仅输出 QA",
+        help="不输出完整 jsonl，仅输出 QA",
+    )
+    parser.add_argument(
+        "--percent",
+        type=float,
+        default=10.0,
+        help="按比例随机抽样，默认 10",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="抽样随机种子，默认 42",
     )
     args = parser.parse_args()
 
@@ -70,45 +71,52 @@ def main():
     out_dir = Path(args.output_dir) if args.output_dir else input_path.parent
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 确定 Main Trace 的行号集合
-    if args.main_indices:
-        with open(args.main_indices, "r", encoding="utf-8") as f:
-            main_index_set = set(int(line.strip()) for line in f if line.strip().isdigit())
-    else:
-        main_index_set = set(range(args.main_trace_count))
-
-    records = []
+    # 读入全部行并统计
+    all_records = []
     with open(input_path, "r", encoding="utf-8") as f:
-        for idx, line in enumerate(f):
+        for line in f:
             line = line.strip()
             if not line:
                 continue
             try:
-                record = json.loads(line)
+                all_records.append(json.loads(line))
             except json.JSONDecodeError:
                 continue
-            if idx in main_index_set:
-                records.append(record)
 
-    # 输出 Main Trace 完整 jsonl
-    full_jsonl_path = out_dir / "MiroVerse-2WikiMultihopQA_main_trace.jsonl"
+    total_lines = len(all_records)
+    if total_lines == 0:
+        print(f"无有效行: {input_path}")
+        return
+
+    # 筛选：行号文件 或 按比例随机抽样（不查表取前 N 条）
+    if args.main_indices:
+        with open(args.main_indices, "r", encoding="utf-8") as f:
+            index_set = set(int(line.strip()) for line in f if line.strip().isdigit())
+        records = [r for i, r in enumerate(all_records) if i in index_set]
+        print(f"总行数 {total_lines}，按行号筛选 -> {len(records)} 条")
+    else:
+        random.seed(args.seed)
+        k = max(1, int(total_lines * args.percent / 100))
+        k = min(k, total_lines)
+        records = random.sample(all_records, k)
+        print(f"总行数 {total_lines}，抽样 {args.percent}% -> {len(records)} 条")
+
+    stem = input_path.stem
+    full_jsonl_path = out_dir / f"{stem}_main_trace.jsonl"
+    qa_path = out_dir / f"{stem}_main_trace_qa.jsonl"
+
     if not args.no_full_jsonl:
         with open(full_jsonl_path, "w", encoding="utf-8") as f:
             for r in records:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        print(f"已写入 Main Trace 完整记录: {full_jsonl_path} ({len(records)} 条)")
+        print(f"已写入: {full_jsonl_path} ({len(records)} 条)")
 
-    # 抽取 QA 并输出
-    qa_list = []
-    for r in records:
-        qa = extract_qa(r)
-        if qa:
-            qa_list.append(qa)
-    qa_path = out_dir / "MiroVerse-2WikiMultihopQA_main_trace_qa.jsonl"
+    qa_list = [extract_qa(r) for r in records]
+    qa_list = [qa for qa in qa_list if qa]
     with open(qa_path, "w", encoding="utf-8") as f:
         for qa in qa_list:
             f.write(json.dumps(qa, ensure_ascii=False) + "\n")
-    print(f"已写入 Main Trace QA 对: {qa_path} ({len(qa_list)} 条)")
+    print(f"已写入 QA: {qa_path} ({len(qa_list)} 条)")
 
     if qa_list:
         print("\n--- 预览第 1 条 QA ---")
